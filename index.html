@@ -284,6 +284,28 @@ textarea.exp{
 .mrin::-webkit-outer-spin-button,.mrin::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .mrin:focus{outline:none;border-color:var(--blue)}
 .mrin::placeholder{color:#48545F;font-size:11px}
+.numrow{display:flex;gap:8px;margin-top:10px}
+.numfld{flex:1;min-width:0}
+.numfld label{
+  display:block;font-size:9.5px;text-transform:uppercase;letter-spacing:.11em;
+  color:var(--muted);font-weight:600;margin-bottom:4px
+}
+.numfld input{
+  width:100%;padding:11px 4px;text-align:center;
+  background:var(--slate-2);border:1px solid var(--line);border-radius:8px;
+  color:var(--paper);font-family:'IBM Plex Mono',monospace;font-size:16px;
+  font-variant-numeric:tabular-nums;-moz-appearance:textfield
+}
+.numfld input::-webkit-outer-spin-button,.numfld input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.numfld input:focus{outline:none;border-color:var(--blue)}
+.numfld input::placeholder{color:#48545F;font-size:12px}
+.numfld input[type=text]{font-family:'IBM Plex Sans',sans-serif;font-size:14px;text-align:left;padding-left:10px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{
+  flex:1 1 30%;padding:10px 6px;border-radius:9px;border:1px solid var(--line);
+  background:var(--slate-2);font-size:12px;color:var(--muted);line-height:1.25
+}
+.seg button.on{background:var(--blue);border-color:var(--blue);color:#04121F;font-weight:600}
 .mgroup{
   font-size:10px;text-transform:uppercase;letter-spacing:.12em;
   color:var(--muted);font-weight:600;margin:14px 0 2px;padding-top:10px;
@@ -322,7 +344,7 @@ textarea.exp{
   <div style="height:8px"></div>
   <button class="btn ghost sm" id="skipBtn">Saltar para outra sessão</button>
   <div style="height:8px"></div>
-  <button class="btn ghost sm" id="z2Btn" style="border-color:var(--blue);color:var(--blue)">Registar Zona 2 — Air Bike</button>
+  <button class="btn ghost sm" id="z2Btn" style="border-color:var(--blue);color:var(--blue)">Registar cardio</button>
   <div style="height:8px"></div>
   <button class="btn ghost sm" id="amBtn" style="border-color:var(--green);color:var(--green)">Registar rotina matinal</button>
   <div id="z2Warn" class="note" style="margin-top:8px;text-align:center"></div>
@@ -488,7 +510,7 @@ const WU_PRESS = WU_UPPER.concat(["Rotação externa com banda","Wall slides"]);
 const SESSIONS = [
   { id:"squat", name:"Back Squat", warm:WU_LEGS,
     main:{type:"ramp", lift:"Back squat", tm:"tmSquat", pct:[40,50,60,70,80], reps:[5,5,3,3,3], top:90},
-    circuit:["Nordic curls","Pistol squats","Dragon flag","Reverse hyper","Copenhagen hold","Trenó alternado (frente/costas)"] },
+    circuit:["Nordic curls","Pistol squats","Dragon flag","Reverse hyper","Copenhagen hold","Trenó alternado (nível · frente/costas)"] },
 
   { id:"chin", name:"Chin-ups + Dips", warm:WU_UPPER,
     main:{type:"pair", lifts:[{label:"Chin-up",tm:"tmChin"},{label:"Dip",tm:"tmDip"}], top:100},
@@ -520,7 +542,23 @@ const MORNING = [
   {n:"Scapular pull-ups", sub:true, reps:true}
 ];
 
-const CARDIO = { id:"z2", name:"Zona 2 — Air Bike" };
+const CARDIO_TYPES = [
+  { id:"z2",  name:"Zona 2 — Air Bike",        kind:"steady",
+    note:"Conversa em frases completas, com algum esforço. ~60-70% FC máx." },
+  { id:"gpr", name:"Glycolytic Power Repeats", kind:"repeats",
+    note:"Esforços curtos quase máximos com descanso longo. Parar quando o output cair." },
+  { id:"int", name:"Intervalos",               kind:"repeats",
+    note:"Trabalho e descanso fixos, repetidos." }
+];
+const CARDIO = CARDIO_TYPES[0];
+
+const MOBILITY = [
+  "Mace",
+  "Pancake (progressão no banco)",
+  "In-out com elástico",
+  "Ombros TRX — 3 exercícios",
+  "Rotação torácica"
+];
 
 /* ══════════════ ESTADO ══════════════ */
 const KEY="diario-treino-v1";
@@ -755,53 +793,106 @@ function collectMorning(){
   });
 }
 
-function beginCardio(){
-  cur = { sid:CARDIO.id, cardio:true, name:CARDIO.name, date:new Date().toISOString(),
-          warm:[], circ:[], rounds:0, notes:"", min:60, sprints:false, sprintMin:5 };
-  $("sName").textContent = CARDIO.name;
+function numFld(label, key, ph, text){
+  return `<div class="numfld"><label>${label}</label>
+    <input type="${text?"text":"number"}" ${text?"":'inputmode="numeric"'} placeholder="${ph}" data-k="${key}"></div>`;
+}
 
-  // sem aquecimento nem circuito neste registo
+function beginCardio(){
+  const t0 = CARDIO_TYPES[0];
+  cur = { sid:t0.id, cardio:true, ctype:t0.id, name:t0.name, date:new Date().toISOString(),
+          warm:[], circ:[], rounds:0, notes:"",
+          min:30, watts:null, bpm:null, ex:"", creps:null, work:null, rest:null };
+  $("sName").textContent = t0.name;
+
   document.querySelector("#vSession .fold").classList.add("hide");
   $("circFold").classList.add("hide");
   $("neckFold").classList.add("hide");
 
   const box=$("mainBlock"); box.innerHTML="";
 
-  const c=document.createElement("div"); c.className="card";
-  c.innerHTML=`<div class="eyebrow">Duração contínua</div>
-    <p class="note" style="margin:0 0 12px">Conversa em frases completas, com algum esforço. ~60-70% FC máx.</p>`;
-  c.appendChild(stepper("min", 60, 10, 5, v=>cur.min=v));
-  box.appendChild(c);
+  // seletor de tipo
+  const sel=document.createElement("div"); sel.className="card";
+  sel.innerHTML=`<div class="eyebrow">Tipo de sessão</div>
+    <div class="seg" id="ctSeg">${CARDIO_TYPES.map(t=>
+      `<button data-id="${t.id}">${t.name.replace(" — "," ")}</button>`).join("")}</div>`;
+  box.appendChild(sel);
 
-  const s=document.createElement("div"); s.className="topset";
-  s.innerHTML=`<div class="eyebrow" style="color:var(--blue)">Bloco de intensidade — no fim</div>
-    <div class="target" style="border-color:var(--line)">
-      <span>Máximo 1 dos 2 dias da semana</span></div>`;
-  const tog=document.createElement("button");
-  tog.className="btn ghost sm"; tog.textContent="Não fiz";
-  tog.onclick=()=>{
-    cur.sprints=!cur.sprints;
-    tog.textContent = cur.sprints ? "Fiz — "+cur.sprintMin+" min" : "Não fiz";
-    tog.style.cssText = cur.sprints ? "background:var(--blue);color:#04121F;border-color:var(--blue)" : "";
-    sm.classList.toggle("hide", !cur.sprints);
+  // campos
+  const fw=document.createElement("div"); fw.className="card"; fw.id="ctFields";
+  box.appendChild(fw);
+
+  // rotina de mobilidade
+  const mob=document.createElement("div"); mob.className="card";
+  mob.innerHTML=`<div class="eyebrow">Rotina de mobilidade — no fim</div>
+    <p class="note" style="margin:0 0 10px">Corpo quente, nada a competir. É aqui que os extras pertencem.</p>
+    <div id="mobList"></div>`;
+  box.appendChild(mob);
+
+  $("mobList").innerHTML = MOBILITY.map((m,i)=>
+    `<div class="chk" data-i="${i}"><div class="box"></div><span class="nm">${m}</span></div>`).join("");
+  $("mobList").querySelectorAll(".chk").forEach(el=>el.onclick=()=>{
+    el.classList.toggle("on");
+    const n=$("mobList").querySelectorAll(".chk.on").length;
+    mob.querySelector(".eyebrow").textContent = "Rotina de mobilidade — "+n+"/"+MOBILITY.length;
+  });
+
+  const lastOfType = (id, key)=>{
+    for(let k=DB.log.length-1;k>=0;k--){
+      const l=DB.log[k];
+      if(l.cardio && (l.ctype||"z2")===id && l[key]!==null && l[key]!==undefined && l[key]!=="") return l[key];
+    }
+    return null;
   };
-  const sm=document.createElement("div");
-  sm.className="hide"; sm.style.marginTop="10px";
-  sm.appendChild(stepper("min de sprints", 5, 1, 1, v=>{ cur.sprintMin=v; tog.textContent="Fiz — "+v+" min"; }));
-  s.appendChild(tog); s.appendChild(sm);
-  const hint=document.createElement("p");
-  hint.className="note"; hint.style.margin="12px 0 0";
-  hint.textContent="No fim, não no início — à frente degradaria a qualidade do bloco contínuo.";
-  s.appendChild(hint);
-  box.appendChild(s);
 
-  // Captain of Crush — volume submáximo no fim da sessão
-  const g=document.createElement("div"); g.className="card";
-  g.innerHTML=`<div class="eyebrow">Captain of Crush — volume${DB.tm.tmCoC?" · um nível abaixo de "+DB.tm.tmCoC:""}</div>
-    <p class="note" style="margin:0 0 12px">Séries de 3-5 fechos completos, sempre com margem. Nunca à falha.</p>
-    <div id="cocEl"></div>`;
-  box.appendChild(g);
-  cur.collectCoC = buildGrid($("cocEl"), ["Captain of Crush — esquerda","Captain of Crush — direita"], null);
+  const renderFields = id=>{
+    const t = CARDIO_TYPES.find(x=>x.id===id);
+    cur.ctype=id; cur.sid=id; cur.name=t.name;
+    $("sName").textContent = t.name;
+    const ph = k=>{ const v=lastOfType(id,k); return v===null?"—":v; };
+
+    if(t.kind==="steady"){
+      fw.innerHTML = `<div class="eyebrow">Duração contínua</div>
+        <p class="note" style="margin:0 0 4px">${t.note}</p>
+        <div id="stepHost"></div>
+        <div class="numrow">
+          ${numFld("Watts médios","watts",ph("watts"))}
+          ${numFld("BPM médio","bpm",ph("bpm"))}
+        </div>`;
+      const prevMin = lastOfType(id,"min") || 30;
+      cur.min = prevMin;
+      $("stepHost").appendChild(stepper("min", prevMin, 10, 5, v=>cur.min=v));
+    } else {
+      fw.innerHTML = `<div class="eyebrow">${t.name}</div>
+        <p class="note" style="margin:0 0 4px">${t.note}</p>
+        <div class="numrow">${numFld("Exercício","ex",ph("ex")||"ex. air bike",true)}</div>
+        <div class="numrow">
+          ${numFld("Repetições","creps",ph("creps"))}
+          ${numFld("Trabalho (s)","work",ph("work"))}
+          ${numFld("Descanso (s)","rest",ph("rest"))}
+        </div>
+        <div class="numrow">
+          ${numFld("Watts médios","watts",ph("watts"))}
+          ${numFld("BPM médio","bpm",ph("bpm"))}
+        </div>`;
+    }
+
+    fw.querySelectorAll("input[data-k]").forEach(inp=>{
+      inp.oninput = ()=>{
+        const k=inp.dataset.k;
+        cur[k] = inp.value===""? null : (inp.type==="number"? parseFloat(inp.value) : inp.value);
+      };
+    });
+  };
+
+  $("ctSeg").querySelectorAll("button").forEach(b=>{
+    b.onclick = ()=>{
+      $("ctSeg").querySelectorAll("button").forEach(x=>x.classList.toggle("on", x===b));
+      renderFields(b.dataset.id);
+    };
+  });
+  $("ctSeg").querySelector("button").classList.add("on");
+  renderFields(t0.id);
 
   setDateField(); initNotes();
   view("session");
@@ -1047,9 +1138,18 @@ $("saveBtn").onclick = async ()=>{
   if(cur.cardio){
     cur.date = readDateField();
     cur.notes = nt.notes; cur.tags = nt.tags;
-    cur.coc = cur.collectCoC ? cur.collectCoC() : null;
-    delete cur.collectCoC;
-    cur.topTxt = cur.min+" min" + (cur.sprints ? " + "+cur.sprintMin+" int." : "");
+    cur.mob = [...$("mobList").querySelectorAll(".chk")].map((e,i)=>
+      e.classList.contains("on") ? MOBILITY[i] : null).filter(Boolean);
+    const t = CARDIO_TYPES.find(x=>x.id===cur.ctype) || CARDIO_TYPES[0];
+    const wb = [cur.watts!==null?cur.watts+"W":null, cur.bpm!==null?cur.bpm+" bpm":null]
+      .filter(Boolean).join(" · ");
+    if(t.kind==="steady"){
+      cur.topTxt = cur.min+" min" + (wb?" · "+wb:"");
+    } else {
+      const core = [cur.creps, cur.work, cur.rest].every(x=>x!==null&&x!==undefined)
+        ? cur.creps+"×"+cur.work+"/"+cur.rest+"s" : "—";
+      cur.topTxt = core + (wb?" · "+wb:"");
+    }
     DB.log.push(cur);
     DB.log.sort((a,b)=>new Date(a.date)-new Date(b.date));
     cur = null;
@@ -1111,7 +1211,13 @@ function renderHist(){
     }
     if(l.cardio){
       const zcoc = l.coc ? "\n\nCAPTAIN OF CRUSH\n"+gridTxt(l.coc) : "";
-      alert(`${l.name}\n${new Date(l.date).toLocaleDateString('pt-PT',{dateStyle:'long'})}\n\nContínuo: ${l.min} min\nBloco de intensidade: ${l.sprints?l.sprintMin+" min (no fim)":"não"}${zcoc}${tg}\n\n${l.notes||"(sem observações)"}`);
+      const zmob = (l.mob&&l.mob.length) ? "\n\nMOBILIDADE ("+l.mob.length+"/"+MOBILITY.length+")\n  "+l.mob.join("\n  ") : "";
+      const head = (l.creps!==null&&l.creps!==undefined)
+        ? `Repetições: ${l.creps} × ${l.work}s / ${l.rest}s descanso\nExercício: ${l.ex||"—"}`
+        : `Contínuo: ${l.min} min` + (l.sprints?`\nBloco de intensidade: ${l.sprintMin} min (no fim)`:"");
+      const wb = [l.watts!==null&&l.watts!==undefined?l.watts+" W":null,
+                  l.bpm!==null&&l.bpm!==undefined?l.bpm+" bpm":null].filter(Boolean).join(" · ");
+      alert(`${l.name}\n${new Date(l.date).toLocaleDateString('pt-PT',{dateStyle:'long'})}\n\n${head}${wb?"\n"+wb:""}${zmob}${zcoc}${tg}\n\n${l.notes||"(sem observações)"}`);
       return;
     }
     const head = l.mainGrid ? "PRINCIPAL\n"+gridTxt(l.mainGrid) : "Top set: "+l.topTxt;
@@ -1122,7 +1228,7 @@ function renderHist(){
 
   const byS = {};
   DB.log.forEach(l=>{ (byS[l.sid]=byS[l.sid]||[]).push(l); });
-  const all = SESSIONS.concat([CARDIO, {id:MORNING_ID, name:"Rotina Matinal"}]);
+  const all = SESSIONS.concat(CARDIO_TYPES, [{id:MORNING_ID, name:"Rotina Matinal"}]);
   const parts = all.filter(s=>byS[s.id]).map(s=>{
     const arr = byS[s.id].slice(-6);
     return `<div style="margin-bottom:14px">
@@ -1276,7 +1382,15 @@ function buildExport(n){
       return;
     }
     if(l.cardio){
-      out += "Contínuo: "+l.min+" min · Intensidade final: "+(l.sprints?l.sprintMin+" min":"não")+"\n";
+      if(l.creps!==null&&l.creps!==undefined){
+        out += "Repetições: "+l.creps+" × "+l.work+"s / "+l.rest+"s · "+(l.ex||"—")+"\n";
+      } else {
+        out += "Contínuo: "+l.min+" min"+(l.sprints?" · Intensidade final: "+l.sprintMin+" min":"")+"\n";
+      }
+      const wb = [l.watts!==null&&l.watts!==undefined?l.watts+" W":null,
+                  l.bpm!==null&&l.bpm!==undefined?l.bpm+" bpm":null].filter(Boolean).join(" · ");
+      if(wb) out += wb+"\n";
+      if(l.mob&&l.mob.length) out += "Mobilidade: "+l.mob.length+"/"+MOBILITY.length+" — "+l.mob.join(", ")+"\n";
       if(l.coc) out += "Captain of Crush:\n"+gridTxt(l.coc)+"\n";
       if(l.tags&&l.tags.length) out += "Marcadores: "+l.tags.join(", ")+"\n";
       if(l.notes) out += "Obs: "+l.notes+"\n";
@@ -1327,6 +1441,3 @@ load();
 </script>
 </body>
 </html>
-
-
-
