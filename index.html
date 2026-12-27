@@ -371,6 +371,11 @@ textarea.exp{
     <div class="body" id="wuList"></div>
   </details>
 
+  <div class="card hide" id="accCard">
+    <div class="chk" id="accOnly"><div class="box"></div><span class="nm">Só acessórios — sem principal</span></div>
+    <p class="note" style="margin:6px 0 0">Para acabar uma sessão já começada. O ciclo não avança.</p>
+  </div>
+
   <div id="mainBlock"></div>
 
   <details class="fold card" id="circFold">
@@ -513,16 +518,17 @@ const SESSIONS = [
     circuit:["Nordic curls","Pistol squats","Dragon flag","Reverse hyper","Copenhagen hold","Trenó alternado (nível · frente/costas)"] },
 
   { id:"chin", name:"Chin-ups + Dips", warm:WU_UPPER,
-    main:{type:"pair", lifts:[{label:"Chin-up",tm:"tmChin"},{label:"Dip",tm:"tmDip"}], top:100},
-    circuit:["Renegade rows","Dumbbell pullover","Short bridge floor press (1 braço)","Prone wrist curls","Reverse prone wrist curls","Wrist deviation (KB no banco)"] },
+    main:{type:"pair", lifts:[{label:"Chin-up",tm:"tmChin",first:"Expl"},{label:"Dip",tm:"tmDip"}], top:100},
+    circuit:["Transição na barra com elástico","Short bridge floor press (1 braço)","Renegade rows","Dumbbell pullover","Prone wrist curls","Reverse prone wrist curls"] },
 
   { id:"dead", name:"Peso Morto", warm:WU_DEAD,
     main:{type:"ramp", lift:"Peso morto", tm:"tmDead", pct:[50,60,70,80], reps:[5,5,3,3], top:90},
     circuit:["Reverse nordic curls","Front rack lunges","Ab wheel","Reverse hyper","Copenhagen hold","Suitcase carry"] },
 
   { id:"press", name:"Military Press", warm:WU_PRESS,
-    main:{type:"ramp", lift:"Military press", tm:"tmPress", pct:[50,60,70,80], reps:[5,5,3,3], top:90},
-    circuit:["Archer push-ups","Face pulls com peso","Tuck front lever rows (2 anéis)","Pelican curls","Elevações laterais","Leg raises horizontais"] }
+    main:{type:"ramp", lift:"Military press", tm:"tmPress", pct:[50,60,70,80], reps:[5,5,3,3], top:90,
+          volume:{name:"Séries de volume", pct:72.5, txt:"2 × 5 depois do top set. Saltar em sessão leve."}},
+    circuit:["Ring push-ups com transição","Advanced tuck rows (barra paralela)","Elevações laterais","Face pulls com peso","Pelican curls","L-sit, joelhos ao peito (pendurado)"] }
 ];
 
 const NECK = ["Isométrico — flexão, 10 s","Isométrico — extensão, 10 s","Isométrico — lateral direita, 10 s","Isométrico — lateral esquerda, 10 s","Chin tucks — 3×10 lentos","Hang com uma mão — 10 s/lado"];
@@ -546,9 +552,9 @@ const CARDIO_TYPES = [
   { id:"z2",  name:"Zona 2 — Air Bike",        kind:"steady",
     note:"Conversa em frases completas, com algum esforço. ~60-70% FC máx." },
   { id:"gpr", name:"Glycolytic Power Repeats", kind:"repeats",
-    note:"Esforços curtos quase máximos com descanso longo. Parar quando o output cair." },
+    note:"30 s quase máximo, 5 min de descanso ativo, 3-4 intervalos." },
   { id:"int", name:"Intervalos",               kind:"repeats",
-    note:"Trabalho e descanso fixos, repetidos." }
+    note:"60-90 s até 90-95% da FC máx; baixar até 60-70% e repetir, 4-6 intervalos." }
 ];
 const CARDIO = CARDIO_TYPES[0];
 
@@ -588,11 +594,36 @@ const STORE = {
   }
 };
 
+/* Uma sessão só serve de referência se o top set foi mesmo feito
+   e não era deload nem sessão só de acessórios. */
+function countsTop(l){
+  if(!l || l.accOnly || (l.tags||[]).includes("Deload")) return false;
+  if(l.main && !l.main.ramp) return l.main.topReps>0;
+  return !!l.topTxt && l.topTxt!=="—";
+}
+const lastTop = sid => DB.log.filter(l=>l.sid===sid && countsTop(l)).slice(-1)[0];
+
+/* Correção pontual: a 26 e 27/12/2026 a app gravou 110 kg × 1 no squat
+   sem a repetição ter sido feita (o mínimo era 1). */
+function fixLog(){
+  let n=0;
+  DB.log.forEach(l=>{
+    if(l.sid!=="squat" || !l.main || l.main.topKg!==110 || l.main.topReps!==1) return;
+    const d=new Date(l.date);
+    if(d.getFullYear()!==2026 || d.getMonth()!==11 || (d.getDate()!==26 && d.getDate()!==27)) return;
+    l.main.topReps=0; l.topTxt=NO_TOP; n++;
+    if(d.getDate()===27){ l.accOnly=true; l.topTxt=ACC_ONLY; }
+  });
+  return n;
+}
+const NO_TOP="não feito", ACC_ONLY="só acessórios";
+
 async function load(){
   const r = await STORE.get(KEY);
   if(r && r.value){ try{ DB = JSON.parse(r.value); }catch(e){} }
   if(!DB.log) DB.log=[];
   if(!DB.tm) DB.tm={};
+  if(fixLog()) await save();
   render();
 }
 async function save(){
@@ -636,10 +667,10 @@ document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{
 function render(){
   const s = SESSIONS[DB.cycle % 4];
   $("nextName").textContent = s.name;
-  const last = DB.log.filter(l=>l.sid===s.id).slice(-1)[0];
+  const last = lastTop(s.id);
   $("nextSub").textContent = last
-    ? "Última vez: " + new Date(last.date).toLocaleDateString('pt-PT',{day:'numeric',month:'long'}) + " · " + (last.topTxt||"—")
-    : "Primeiro registo desta sessão";
+    ? "Último top set: " + new Date(last.date).toLocaleDateString('pt-PT',{day:'numeric',month:'long'}) + " · " + (last.topTxt||"—")
+    : "Ainda sem top set registado";
 
   const nextIsLegs = (s.id==="squat" || s.id==="dead");
   $("z2Warn").textContent = nextIsLegs
@@ -668,7 +699,7 @@ $("startBtn").onclick = ()=> begin(DB.cycle%4);
 $("z2Btn").onclick = ()=> beginCardio();
 $("amBtn").onclick = ()=> beginMorning();
 $("skipBtn").onclick = ()=>{
-  const n = prompt("Qual sessão?\n1 — Back Squat\n2 — Chin-ups + Dips\n3 — Peso Morto\n4 — Press + Row");
+  const n = prompt("Qual sessão?\n1 — Back Squat\n2 — Chin-ups + Dips\n3 — Peso Morto\n4 — Military Press");
   const i = parseInt(n)-1;
   if(i>=0 && i<4) begin(i);
 };
@@ -692,6 +723,15 @@ function begin(idx){
     const n = $("wuList").querySelectorAll(".chk.on").length;
     $("wuCount").textContent = n+"/"+s.warm.length;
   });
+
+  $("accCard").classList.remove("hide");
+  $("accOnly").classList.remove("on");
+  $("mainBlock").classList.remove("hide");
+  $("accOnly").onclick = ()=>{
+    cur.accOnly = $("accOnly").classList.toggle("on");
+    $("mainBlock").classList.toggle("hide", cur.accOnly);
+    $("circFold").open = cur.accOnly;
+  };
 
   buildMain(s);
 
@@ -725,6 +765,8 @@ function beginMorning(){
   document.querySelector("#vSession .fold").classList.add("hide");
   $("circFold").classList.add("hide");
   $("neckFold").classList.add("hide");
+  $("accCard").classList.add("hide");
+  $("mainBlock").classList.remove("hide");
 
   const box=$("mainBlock"); box.innerHTML="";
   const c=document.createElement("div"); c.className="card";
@@ -802,12 +844,14 @@ function beginCardio(){
   const t0 = CARDIO_TYPES[0];
   cur = { sid:t0.id, cardio:true, ctype:t0.id, name:t0.name, date:new Date().toISOString(),
           warm:[], circ:[], rounds:0, notes:"",
-          min:30, watts:null, bpm:null, ex:"", creps:null, work:null, rest:null };
+          min:30, watts:null, bpm:null, creps:null, warmMin:null, wMax:null };
   $("sName").textContent = t0.name;
 
   document.querySelector("#vSession .fold").classList.add("hide");
   $("circFold").classList.add("hide");
   $("neckFold").classList.add("hide");
+  $("accCard").classList.add("hide");
+  $("mainBlock").classList.remove("hide");
 
   const box=$("mainBlock"); box.innerHTML="";
 
@@ -848,6 +892,7 @@ function beginCardio(){
   const renderFields = id=>{
     const t = CARDIO_TYPES.find(x=>x.id===id);
     cur.ctype=id; cur.sid=id; cur.name=t.name;
+    cur.watts=cur.bpm=cur.creps=cur.warmMin=cur.wMax=null;
     $("sName").textContent = t.name;
     const ph = k=>{ const v=lastOfType(id,k); return v===null?"—":v; };
 
@@ -865,18 +910,20 @@ function beginCardio(){
     } else {
       fw.innerHTML = `<div class="eyebrow">${t.name}</div>
         <p class="note" style="margin:0 0 4px">${t.note}</p>
-        <div class="numrow">${numFld("Exercício","ex",ph("ex")||"ex. air bike",true)}</div>
         <div class="numrow">
-          ${numFld("Repetições","creps",ph("creps"))}
-          ${numFld("Trabalho (s)","work",ph("work"))}
-          ${numFld("Descanso (s)","rest",ph("rest"))}
+          ${numFld("Aquec. (min)","warmMin","—")}
+          ${numFld("Intervalos","creps",ph("creps"))}
+          ${numFld("Watts máx","wMax",ph("wMax"))}
         </div>
-        <div class="numrow">
-          ${numFld("Watts médios","watts",ph("watts"))}
-          ${numFld("BPM médio","bpm",ph("bpm"))}
+        <div class="eyebrow" style="margin-top:14px">BPM máximo em cada pico</div>
+        <div class="exg" id="peakRow">${[0,1,2,3,4,5].map(n=>{
+          const pk=lastOfType(id,"peaks"); const v=pk&&pk[n]!=null?pk[n]:"—";
+          return `<input class="cin" type="number" inputmode="numeric" placeholder="${v}">`; }).join("")}
         </div>`;
     }
 
+    const wi=fw.querySelector('[data-k="warmMin"]');
+    if(wi){ wi.value=10; cur.warmMin=10; }
     fw.querySelectorAll("input[data-k]").forEach(inp=>{
       inp.oninput = ()=>{
         const k=inp.dataset.k;
@@ -932,7 +979,7 @@ function buildRampGrid(el, rows){
         <div class="rname"><span class="n mono">${String(i+1).padStart(2,'0')}</span><span class="txt">${r.name}</span></div>
         <div class="rcells">
           ${r.loads.map((L,j)=>{
-            const cls = L===null ? "none" : (L==="BW" ? "bw" : (j===4 ? "top" : ""));
+            const cls = L===null ? "none" : (L==="BW"||L==="Expl" ? "bw" : (j===4 ? "top" : ""));
             return `<div class="rcell">
               <div class="rlab ${cls}">${L===null?"·":L}</div>
               <input class="rin${j===4?" last":""}" type="number" inputmode="numeric" placeholder="—" data-i="${i}" data-r="${j}">
@@ -962,7 +1009,7 @@ function buildGrid(el, items, tagEl, onCount){
   const lastOf = name=>{
     for(let k=DB.log.length-1;k>=0;k--){
       const prev = DB.log[k];
-      const pool = [].concat(prev.circData||[], prev.mainGrid||[], prev.coc||[]);
+      const pool = [].concat(prev.circData||[], prev.mainGrid||[], prev.coc||[], prev.vol||[]);
       const hit = pool.find(x=>x.name===name && x.reps && x.reps.some(r=>r!==null));
       if(hit) return {hit, date:prev.date};
     }
@@ -1005,7 +1052,7 @@ function buildGrid(el, items, tagEl, onCount){
   items.forEach((name,i)=>{
     for(let k=DB.log.length-1;k>=0;k--){
       const prev = DB.log[k];
-      const pool = [].concat(prev.circData||[], prev.mainGrid||[], prev.coc||[]);
+      const pool = [].concat(prev.circData||[], prev.mainGrid||[], prev.coc||[], prev.vol||[]);
       const hit = pool.find(x=>x.name===name && x.kg!==null && x.kg!==undefined);
       if(hit){ el.querySelector(`.exb[data-i="${i}"] .kg`).value = hit.kg; break; }
     }
@@ -1052,20 +1099,30 @@ function buildMain(s){
     box.appendChild(c);
 
     const t=document.createElement("div"); t.className="topset";
-    const prev = DB.log.filter(l=>l.sid===s.id).slice(-1)[0];
+    const prev = lastTop(s.id);
     t.innerHTML=`<div class="eyebrow">Top set — ${m.top}%</div>
       <div class="target"><span>${prev?"Sessão anterior":"Sem referência"}</span><b>${prev?(prev.topTxt||"—"):"—"}</b></div>`;
     const kgWrap=document.createElement("div");
     kgWrap.appendChild(stepper("kg", cur.main.topKg, 0, 2.5, v=>cur.main.topKg=v, true));
     const sep=document.createElement("div"); sep.style.height="10px";
     const rpWrap=document.createElement("div");
-    rpWrap.appendChild(stepper("reps", 1, 1, 1, v=>cur.main.topReps=v));
+    rpWrap.appendChild(stepper("reps", 1, 0, 1, v=>cur.main.topReps=v));
     t.appendChild(kgWrap); t.appendChild(sep); t.appendChild(rpWrap);
     const hint=document.createElement("p");
     hint.className="note"; hint.style.margin="12px 0 0";
-    hint.textContent="20 s entre reps. Sobe a carga quando as 5 saírem fortes e com margem.";
+    hint.textContent="20 s entre reps. Sobe a carga quando as 5 saírem fortes e com margem. Se não fizeste o top set, põe 0.";
     t.appendChild(hint);
     box.appendChild(t);
+
+    if(m.volume){
+      const v=document.createElement("div"); v.className="card"; v.style.marginTop="14px";
+      v.innerHTML=`<div class="eyebrow">Volume</div>
+        <p class="note" style="margin:0 0 10px">${m.volume.txt}</p><div id="volEl"></div>`;
+      box.appendChild(v);
+      cur.collectVol = buildGrid($("volEl"), [m.volume.name]);
+      const k=$("volEl").querySelector("input.kg");
+      if(k.value==="" && tm) k.value = round(tm*m.volume.pct/100);
+    }
   }
 
   if(m.type==="pair"){
@@ -1073,18 +1130,18 @@ function buildMain(s){
     const bwPct = [null,25,50,75,100];   // V1 = peso corporal
     const rows = m.lifts.map(l=>{
       const tm = DB.tm[l.tm]||0;
-      return { name:l.label, loads: bwPct.map(p=> p===null ? "BW" : "+"+fmt(round(tm*p/100))) };
+      return { name:l.label, loads: bwPct.map(p=> p===null ? (l.first||"BW") : "+"+fmt(round(tm*p/100))) };
     });
     rows.push({ name:"Captain of Crush", loads:[null,null,null,null,null] });
 
     const c=document.createElement("div"); c.className="card";
     c.innerHTML=`<div class="eyebrow">Circuito principal${DB.tm.tmCoC?" · CoC "+DB.tm.tmCoC:""}</div>
-      <p class="note" style="margin:0 0 12px">Chin-up → 1 min → Dip → 1 min → CoC → 1 min. V5 é o set de trabalho.</p>
+      <p class="note" style="margin:0 0 12px">Chin-up → 1 min → Dip → 1 min → CoC → 1 min. V5 é o set de trabalho.<br>V1 do chin-up: 3 pull-ups explosivas, barra ao peito.</p>
       <div id="mainGridEl"></div>`;
     box.appendChild(c);
     cur.collectMainGrid = buildRampGrid($("mainGridEl"), rows);
 
-    const prev = DB.log.filter(x=>x.sid===s.id).slice(-1)[0];
+    const prev = lastTop(s.id);
     if(prev && prev.topTxt){
       const p=document.createElement("div"); p.className="topset";
       p.innerHTML=`<div class="eyebrow">Sessão anterior — V5</div>
@@ -1109,7 +1166,7 @@ function buildMain(s){
     box.appendChild(c);
     cur.collectMainGrid = buildRampGrid($("mainGridEl"), rows);
 
-    const prev = DB.log.filter(x=>x.sid===s.id).slice(-1)[0];
+    const prev = lastTop(s.id);
     if(prev && prev.topTxt){
       const p=document.createElement("div"); p.className="topset";
       p.innerHTML=`<div class="eyebrow">Sessão anterior — V5</div>
@@ -1146,15 +1203,18 @@ $("saveBtn").onclick = async ()=>{
     if(t.kind==="steady"){
       cur.topTxt = cur.min+" min" + (wb?" · "+wb:"");
     } else {
-      const core = [cur.creps, cur.work, cur.rest].every(x=>x!==null&&x!==undefined)
-        ? cur.creps+"×"+cur.work+"/"+cur.rest+"s" : "—";
-      cur.topTxt = core + (wb?" · "+wb:"");
+      cur.peaks = [...$("peakRow").querySelectorAll("input")].map(x=>x.value===""?null:parseInt(x.value));
+      const live = cur.peaks.filter(x=>x!==null);
+      if(cur.creps===null && live.length) cur.creps = live.length;
+      delete cur.min;
+      cur.topTxt = [cur.creps!==null?cur.creps+" int.":null, cur.wMax!==null?cur.wMax+" W máx":null,
+        live.length?"pico "+Math.max(...live)+" bpm":null].filter(Boolean).join(" · ") || "—";
     }
     DB.log.push(cur);
     DB.log.sort((a,b)=>new Date(a.date)-new Date(b.date));
     cur = null;
     await save(); render(); view("home");
-    toast("Zona 2 guardada");
+    toast(t.kind==="steady"?"Zona 2 guardada":"Sessão guardada");
     return;
   }
   const s = SESSIONS[cur.idx];
@@ -1164,13 +1224,18 @@ $("saveBtn").onclick = async ()=>{
   cur.circData = cur.collectCirc ? cur.collectCirc() : [];
   cur.mainGrid = cur.collectMainGrid ? cur.collectMainGrid() : null;
   cur.coc      = cur.collectCoC ? cur.collectCoC() : null;
-  delete cur.collectCirc; delete cur.collectMainGrid; delete cur.collectCoC;
+  const vol = cur.collectVol ? cur.collectVol() : [];
+  if(vol.some(x=>x.reps.some(r=>r!==null))) cur.vol = vol;
+  delete cur.collectCirc; delete cur.collectMainGrid; delete cur.collectCoC; delete cur.collectVol;
+  if(cur.accOnly){ cur.main={}; cur.mainGrid=null; delete cur.vol; }
 
   cur.circ = cur.circData.filter(x=>x.reps.some(r=>r!==null)).map(x=>x.name);
   cur.notes = nt.notes; cur.tags = nt.tags;
   cur.date = readDateField();
 
-  if(cur.main.ramp){
+  if(cur.accOnly){
+    cur.topTxt = ACC_ONLY;
+  } else if(cur.main.ramp){
     const g = cur.mainGrid||[];
     const bits = g.filter(x=>x.reps[4]!==null).map(x=>{
       const L = x.loads[4];
@@ -1178,12 +1243,12 @@ $("saveBtn").onclick = async ()=>{
     });
     cur.topTxt = bits.length ? bits.join(" / ") : "—";
   } else {
-    cur.topTxt = fmt(cur.main.topKg)+" kg × "+cur.main.topReps;
+    cur.topTxt = cur.main.topReps>0 ? fmt(cur.main.topKg)+" kg × "+cur.main.topReps : NO_TOP;
   }
 
   DB.log.push(cur);
   DB.log.sort((a,b)=>new Date(a.date)-new Date(b.date));
-  DB.cycle = (cur.idx + 1) % 4;
+  if(!cur.accOnly) DB.cycle = (cur.idx + 1) % 4;
   cur = null;
   await save();
   render(); view("home");
@@ -1212,7 +1277,7 @@ function renderHist(){
     if(l.cardio){
       const zcoc = l.coc ? "\n\nCAPTAIN OF CRUSH\n"+gridTxt(l.coc) : "";
       const zmob = (l.mob&&l.mob.length) ? "\n\nMOBILIDADE ("+l.mob.length+"/"+MOBILITY.length+")\n  "+l.mob.join("\n  ") : "";
-      const head = (l.creps!==null&&l.creps!==undefined)
+      const head = l.peaks ? peaksHead(l) : (l.creps!==null&&l.creps!==undefined)
         ? `Repetições: ${l.creps} × ${l.work}s / ${l.rest}s descanso\nExercício: ${l.ex||"—"}`
         : `Contínuo: ${l.min} min` + (l.sprints?`\nBloco de intensidade: ${l.sprintMin} min (no fim)`:"");
       const wb = [l.watts!==null&&l.watts!==undefined?l.watts+" W":null,
@@ -1220,7 +1285,7 @@ function renderHist(){
       alert(`${l.name}\n${new Date(l.date).toLocaleDateString('pt-PT',{dateStyle:'long'})}\n\n${head}${wb?"\n"+wb:""}${zmob}${zcoc}${tg}\n\n${l.notes||"(sem observações)"}`);
       return;
     }
-    const head = l.mainGrid ? "PRINCIPAL\n"+gridTxt(l.mainGrid) : "Top set: "+l.topTxt;
+    const head = l.mainGrid ? "PRINCIPAL\n"+gridTxt(l.mainGrid) : "Top set: "+l.topTxt+(l.vol?"\n\nVOLUME\n"+gridTxt(l.vol):"");
     const coc = l.coc ? "\n\nCAPTAIN OF CRUSH\n"+gridTxt(l.coc) : "";
     const nk = "\n\nPescoço: "+((l.neck&&l.neck.length)?l.neck.length+"/"+NECK.length:"não registado");
     alert(`${l.name}\n${new Date(l.date).toLocaleDateString('pt-PT',{dateStyle:'long'})}\n\n${head}${coc}\n\nCIRCUITO\n${circTxt(l)}${nk}${tg}\n\n${l.notes||"(sem observações)"}`);
@@ -1229,6 +1294,11 @@ function renderHist(){
   const byS = {};
   DB.log.forEach(l=>{ (byS[l.sid]=byS[l.sid]||[]).push(l); });
   const all = SESSIONS.concat(CARDIO_TYPES, [{id:MORNING_ID, name:"Rotina Matinal"}]);
+  SESSIONS.forEach(s=>{
+    if(!byS[s.id]) return;
+    byS[s.id]=byS[s.id].filter(countsTop);
+    if(!byS[s.id].length) delete byS[s.id];
+  });
   const parts = all.filter(s=>byS[s.id]).map(s=>{
     const arr = byS[s.id].slice(-6);
     return `<div style="margin-bottom:14px">
@@ -1260,6 +1330,11 @@ $("saveSet").onclick = async ()=>{
   await save(); render(); toast("Máximos guardados");
 };
 
+function peaksHead(l){
+  const pk = l.peaks.filter(x=>x!==null);
+  return "Intervalos: "+(l.creps??"—")+(l.warmMin!=null?" · aquecimento "+l.warmMin+" min":"")
+    +(l.wMax!=null?" · "+l.wMax+" W máx":"")+(pk.length?"\nPicos BPM: "+pk.join(" · "):"");
+}
 function gridTxt(arr){
   if(!arr || !arr.length) return "  (sem registo)";
   const rows = arr.filter(x=>x.reps.some(r=>r!==null) || (x.kg!==null&&x.kg!==undefined));
@@ -1357,6 +1432,7 @@ $("restoreIn").onchange = e=>{
       if(!d.log) throw new Error("formato");
       if(!confirm("Substituir os registos atuais por "+d.log.length+" sessões do ficheiro?")) return;
       DB = d; if(!DB.tm) DB.tm={};
+      fixLog();
       await save(); render(); renderSet(); toast("Registos restaurados");
     }catch(err){ toast("Ficheiro inválido"); }
   };
@@ -1382,7 +1458,9 @@ function buildExport(n){
       return;
     }
     if(l.cardio){
-      if(l.creps!==null&&l.creps!==undefined){
+      if(l.peaks){
+        out += peaksHead(l)+"\n";
+      } else if(l.creps!==null&&l.creps!==undefined){
         out += "Repetições: "+l.creps+" × "+l.work+"s / "+l.rest+"s · "+(l.ex||"—")+"\n";
       } else {
         out += "Contínuo: "+l.min+" min"+(l.sprints?" · Intensidade final: "+l.sprintMin+" min":"")+"\n";
@@ -1398,6 +1476,7 @@ function buildExport(n){
     }
     if(l.mainGrid) out += "Principal:\n"+gridTxt(l.mainGrid)+"\n";
     else out += "Top set: "+(l.topTxt||"—")+"\n";
+    if(l.vol) out += "Volume:\n"+gridTxt(l.vol)+"\n";
     if(l.coc) out += "Captain of Crush:\n"+gridTxt(l.coc)+"\n";
     out += "Aquecimento: "+l.warm.length+" itens · "+(l.rounds||0)+" voltas\n";
     out += "Circuito:\n"+circTxt(l)+"\n";
